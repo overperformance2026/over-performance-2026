@@ -116,9 +116,9 @@ function renderTable(initialRows) {
   };
 }
 
-// Headline for the selected category (or all races): simple average over/under across its races.
-// rows: the races that pass the % reporting filter; total: all races in the category.
-function showAverage(attr, rows, total, minLabel, anyResults) {
+// Headline for the selected category and office (or all races): simple average over/under across those races.
+// name: what is selected ("" = everything); rows: those that pass the % reporting filter; total: all selected.
+function showAverage(name, rows, total, minLabel, anyResults) {
   const el = document.getElementById("avg");
   el.hidden = false;
   if (!anyResults) {
@@ -129,7 +129,7 @@ function showAverage(attr, rows, total, minLabel, anyResults) {
   const sub = `${counted} of ${total} race${total === 1 ? "" : "s"} with ${minLabel} reporting; simple average, not vote-weighted`;
   el.replaceChildren();
   const strong = document.createElement("strong");
-  strong.textContent = `${attr || "All races"}: ${mean === null ? "—" : `${signed(mean)} points`}`;
+  strong.textContent = `${name || "All races"}: ${mean === null ? "—" : `${signed(mean)} points`}`;
   strong.className = sign(mean);
   const small = document.createElement("span");
   small.textContent = ` (${sub})`;
@@ -226,6 +226,7 @@ async function main() {
   if (reporting.selectedIndex < 0) reporting.value = "0.5"; // an unknown data-default-reporting falls back to ≥50%
   const challengersBox = document.getElementById("challengers");
   const metricSelect = document.getElementById("metric");
+  const officeSelect = document.getElementById("office");
   const warnEl = document.getElementById("load-warn");
 
   // The category drop-down follows the Sheet: rebuilt when a re-read changes the category names.
@@ -286,6 +287,8 @@ async function main() {
     renderIncumbency(effect);
     // "Dem challengers only" drops Dem incumbents from the tables and from the average (and its "X of Y").
     // The incumbency effect above still comes from all races, so it does not depend on this box.
+    // Nor does it depend on the office drop-down, which only picks the races shown and averaged.
+    const office = officeSelect.value;
     const adjust = (rows) => {
       const adjusted = applyIncumbency(view(rows), incBox.checked ? effect : null);
       return challengersBox.checked ? adjusted.filter((r) => r.incumbent !== "dem") : adjusted;
@@ -294,12 +297,14 @@ async function main() {
       const { shown } = applyFilters(adjust(s.rows), attr, min);
       s.h2.textContent = `${s.title} (${shown.length} race${shown.length === 1 ? "" : "s"})`;
       s.table.setRows(shown);
-      // With a category selected, a section with no races is just noise.
-      s.h2.hidden = s.table.el.hidden = Boolean(attr) && shown.length === 0;
+      // Only the chosen office; with a category selected, a section with no races is just noise.
+      s.h2.hidden = s.table.el.hidden = office ? s.office !== office : Boolean(attr) && shown.length === 0;
     }
-    const all = applyFilters(adjust(allRows()), attr, min);
+    const selected = sections.filter((s) => !office || s.office === office);
+    const all = applyFilters(adjust(selected.flatMap((s) => s.rows)), attr, min);
     const label = reporting.selectedOptions[0].textContent;
-    showAverage(attr, all.shown, all.inCategory.length, label, summarizeSources(allRows()).anyResults);
+    const name = [attr, office && selected[0].title].filter(Boolean).join(", ");
+    showAverage(name, all.shown, all.inCategory.length, label, summarizeSources(allRows()).anyResults);
     renderSource();
     renderWarnings();
   };
@@ -318,6 +323,7 @@ async function main() {
   select.addEventListener("change", apply);
   challengersBox.addEventListener("change", apply);
   metricSelect.addEventListener("change", apply);
+  officeSelect.addEventListener("change", apply);
 
   refresh(); // first paint from the committed copy (and any warnings)
   if (!state.committed && !state.live) {
